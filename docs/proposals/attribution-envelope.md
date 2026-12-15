@@ -49,9 +49,9 @@ export const AttributionEnvelopeV1Schema = z.object({
 export type AttributionEnvelopeV1 = z.infer<typeof AttributionEnvelopeV1Schema>;
 ```
 
-All fields are **opaque strings**. Nova assigns them no grammar, no character set, and
-no cross-field semantics beyond the scope hierarchy implied by their names; the values
-are minted and interpreted by the issuer and by whoever owns the scope identifiers.
+All fields except the version tag `v` are **opaque strings**. Nova assigns them no grammar,
+no character set, and no cross-field semantics beyond the scope hierarchy implied by
+their names; the values are minted and interpreted by the issuer and by whoever owns the scope identifiers.
 `issued_at` is expected to be an ISO-8601 UTC timestamp by convention, but the schema
 does not enforce it — the charter forbids consumer-specific shapes, and over-validating
 opaque identifiers would bake in one issuer's format.
@@ -59,7 +59,7 @@ opaque identifiers would bake in one issuer's format.
 ### 3.1 Field semantics (per the decided identity/budgets split)
 
 The platform that starts the work owns human identity, roles and budget definitions;
-sirius-gateway keeps inference-request identity, grants and admission. Against that
+a gateway consumer keeps inference-request identity, grants and admission. Against that
 split:
 
 - `issuer` names the **service that minted the envelope** — normally the platform's
@@ -77,7 +77,7 @@ split:
 
 - **It is an identifier, never an authorisation.** Nothing may be granted, admitted,
   rate-limited differently, or budget-charged *because of* an envelope. Admission and
-  grants belong to sirius-gateway; budget enforcement refers to the issuer's ceiling
+  grants belong to the gateway consumer; budget enforcement refers to the issuer's ceiling
   **by reference, elsewhere** — the envelope carries no budget, no grant, no role, no
   human identity, and no signature.
 - **It is not verifiable by design.** An envelope is trustworthy only insofar as the
@@ -91,11 +91,16 @@ split:
 
 ```ts
 export const AttributedUsageRecordV1Schema = z.object({
+  v: z.literal(1),
   attribution: AttributionEnvelopeV1Schema.optional(),
   usage: UsageRecordV2Schema,
 });
 export type AttributedUsageRecordV1 = z.infer<typeof AttributedUsageRecordV1Schema>;
 ```
+
+The wrapper carries its own wire-format version tag, `v: z.literal(1)`, mirroring the
+tag `UsageRecordV2` already carries (`v: z.literal(2)`): a sink holding a mix of
+wrapped and unwrapped rows can route them by tag instead of sniffing payload contents.
 
 `attribution` is optional: a record with no known unit of work is still a valid
 record. `usage` is a plain `UsageRecordV2`, untouched — the wrapper adds context
@@ -147,7 +152,7 @@ runtime logic beyond zod).
 3. **Invalid JSON, or JSON that fails `AttributionEnvelopeV1Schema`** (missing key,
    empty string, wrong type, `v` not `1`) → drop; increment the parse-failure counter;
    the request proceeds.
-4. **Unknown fields inside a otherwise-valid JSON object** → ignored. Parsers use
+4. **Unknown fields inside an otherwise-valid JSON object** → ignored. Parsers use
    zod's default strip behaviour (or equivalent); a future envelope version's extra
    keys never break an old parser.
 5. **Parsing never fails a request.** No rule above may produce an error response, a
@@ -225,7 +230,9 @@ modifies no existing schema: `UsageRecordV2`, `UsageObservationV1`, `UsageRecord
 all projection helpers (`projectUsageRecordV2ToV1`) are untouched, and the new symbols
 are additive exports. A 0.2.0 consumer reading a sink that contains
 `AttributedUsageRecordV1` rows simply does not read those rows (or reads `.usage` with
-consumer-side code); nothing it already parses changes behaviour. The `x-attribution`
+consumer-side code) — and because the wrapper carries its own `v: z.literal(1)` tag
+(§4), a reader can identify and route wrapped rows without inspecting the inner record.
+Nothing a 0.2.0 consumer already parses changes behaviour. The `x-attribution`
 header is optional at every hop — a service that never reads it is unaffected, per the
 parse rules' "worst outcome is treat as absent".
 
