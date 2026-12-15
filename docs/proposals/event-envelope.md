@@ -224,8 +224,13 @@ is therefore specified explicitly:
   (#51) with its own typed codes — proposed names, reserved but not shipped
   here: `envelope-sequence-gap`, `envelope-non-monotonic-sequence`,
   `envelope-duplicate-id`, `envelope-producer-mismatch`, `envelope-invalid`.
-- The doc-comment claim in `execution-event.ts` that the envelope has "no
-  producer-level sequence" stays true after #51: the envelope is additive.
+- The `ExecutionEventV1` doc comment in
+  `packages/contracts/src/schemas/execution-event.ts` scopes `sequence` to a
+  single attempt ("`sequence` is 0 on `accepted` and grows by exactly 1")
+  and describes no producer-level ordering. That the envelope is the first
+  producer-level sequence concept is this proposal's own observation, not a
+  claim made by the schema file; either way #51 keeps it additive and leaves
+  that contract untouched.
 
 ## 10. Version target and relation to #49 (attribution envelope)
 
@@ -251,7 +256,8 @@ is therefore specified explicitly:
 - Consumers who do not adopt the envelope keep consuming exactly what they
   consume today; adoption is opt-in per stream.
 - The envelope adds no runtime dependency. The only dependency of the
-  contracts package remains `zod` (already pinned by the existing manifest),
+  contracts package remains `zod`, an existing dependency declared with a
+  caret range (`"zod": "^4.3.6"` in `packages/contracts/package.json`),
   and the repo's exact-version pinning rule between `@novaproto/*` packages is
   untouched.
 - Exact-version pinning between `@novaproto/*` packages continues to apply:
