@@ -60,6 +60,17 @@ downstreams:
 
 The proxy snapshots downstreams **at boot only** — there is no hot reload. Restart `nova-mcp` to pick up a downstream's new tools. This is deliberate: the facade reports a stable surface across the connection's lifetime. Tool-name collisions are resolved first-wins, with the native `nova.*` names seeded as already-taken.
 
+### Transport defaults
+
+`nova-mcp` passes no redirect or buffer options to the `@modelcontextprotocol/sdk` transports, so the SDK's secure defaults apply and there is no config key to relax them:
+
+- **HTTP downstreams follow redirects only within their origin** (SDK 1.32 and later). A redirect that keeps the request method and stays on the `url`'s origin (or moves from http to https on the same host) is followed; any other redirect fails the request with `Redirect to <url> not followed`, and the other origin receives no request, so a `token` never leaves the configured origin. If a downstream moves to another host, port or scheme, put its new `url` in the config.
+- **Stdio messages are capped at 10 MiB** (SDK 1.30 and later), for stdio downstreams and for `nova-mcp`'s own stdin. A message longer than that closes the transport, and `nova-mcp` writes one stderr line that names what closed and why, never the message:
+  - `nova-mcp: downstream "<name>" closed (ReadBuffer exceeded maximum size of 10485760 bytes); its tools fail until nova-mcp restarts` — the pending call fails with `Connection closed` and later calls with `Not connected`.
+  - `nova-mcp: stdio server transport closed (ReadBuffer exceeded maximum size of 10485760 bytes); nova-mcp reads no further requests` — the client has to restart `nova-mcp`.
+
+A stdio downstream that exits on its own gets the same downstream line without the cause in parentheses. Closing downstreams at shutdown writes no such line.
+
 ## Native tools
 
 All five are read-only operator views and every invocation appends an audit record.

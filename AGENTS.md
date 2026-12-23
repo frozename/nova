@@ -209,6 +209,40 @@ Schema source of truth: `packages/mcp/src/facade/config.ts`
 `StreamableHTTPClientTransport` with a bearer-auth `fetch` wrapper
 (`packages/mcp/src/facade/auth.ts::createBearerAuth`).
 
+#### Transport defaults the SDK enforces
+
+The facade passes no redirect or buffer options to the SDK transports
+(`packages/mcp/src/facade/downstream.ts::buildTransport`,
+`packages/mcp/bin/nova-mcp.ts`), so the SDK's secure defaults apply
+and the config has no key to relax them:
+
+- **HTTP redirects stay within the origin** (SDK 1.32 and later).
+  `StreamableHTTPClientTransport` follows a redirect only when it keeps
+  the request method (307 or 308 for the POSTs that carry messages)
+  and stays on the endpoint's origin, or moves from http to https on
+  the same host. Any other redirect is not followed: the request fails
+  with `Redirect to <url> not followed`, and the other origin receives
+  no request, so a `token` is never sent off the configured origin. A
+  downstream that moved to another host, port or scheme needs its new
+  `url` in the config; a failed boot shows as
+  `nova-mcp: downstream "<name>" failed to connect: …`.
+  `createBearerAuth` passes the transport's `redirect` option through
+  unchanged; `packages/mcp/test/facade-http-redirect.test.ts` pins it.
+- **Stdio messages are capped at 10 MiB** (SDK 1.30 and later).
+  `StdioClientTransport` and `StdioServerTransport` read
+  newline-delimited JSON-RPC and close the transport once more than
+  10 MiB arrives without a newline. A stdio downstream that sends a
+  larger message is disconnected (its child is stopped): the pending
+  call fails with `Connection closed`, later calls to its tools fail
+  with `Not connected` until nova-mcp restarts, and stderr gets
+  `nova-mcp: downstream "<name>" closed (ReadBuffer exceeded maximum size of 10485760 bytes); its tools fail until nova-mcp restarts`.
+  A client request over the limit closes nova-mcp's own stdio server
+  transport, which then reads nothing more; stderr gets
+  `nova-mcp: stdio server transport closed (ReadBuffer exceeded maximum size of 10485760 bytes); nova-mcp reads no further requests`
+  and the client has to restart nova-mcp. The lines carry no request
+  or response content (`packages/mcp/src/facade/transport-close.ts`,
+  pinned by `packages/mcp/test/facade-stdio-close.test.ts`).
+
 ### Native tools
 
 Five tools live on the facade itself, regardless of downstream
@@ -253,7 +287,12 @@ the facade. Boot sequence:
 Snapshot is taken **at boot only** — no hot reload. If a downstream
 restarts, the facade's proxy handlers call through a dead client and
 surface the error; the operator restarts the facade to pick up new
-tools. Reconnect / live-refresh is a future slice, not a bug.
+tools. A downstream whose transport closes without the facade asking
+writes one stderr line naming it
+(`nova-mcp: downstream "<name>" closed; its tools fail until nova-mcp restarts`,
+with the cause in parentheses for a read-buffer overflow); closing it
+at shutdown writes none. Reconnect / live-refresh is a future slice,
+not a bug.
 
 ### Sibling MCP fleet
 
