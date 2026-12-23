@@ -15,7 +15,7 @@ import { bootAll, bootDownstream, closeAll, type Downstream } from "../src/facad
  * facade's whole environment with `spec.env` winning on a shared key; and
  * bootAll keeps the survivors in config order while writing one stderr line
  * per failed downstream. HTTP downstreams are port-0 fixture servers on
- * localhost; the stdio downstream is a fixture MCP server run by the same Bun
+ * 127.0.0.1; the stdio downstream is a fixture MCP server run by the same Bun
  * binary. No real downstreams, no network beyond loopback.
  */
 
@@ -45,7 +45,7 @@ async function startMcpHttpFixture(): Promise<McpHttpFixture> {
   await mcp.connect(transport);
   const authorization: (string | null)[] = [];
   const http = Bun.serve({
-    hostname: "localhost",
+    hostname: "127.0.0.1",
     port: 0,
     fetch: async (req) => {
       authorization.push(req.headers.get("authorization"));
@@ -59,19 +59,19 @@ async function startMcpHttpFixture(): Promise<McpHttpFixture> {
     await mcp.close();
     await http.stop(true);
   });
-  return { url: new URL("/mcp", http.url).href, authorization };
+  return { url: `http://127.0.0.1:${String(http.port)}/mcp`, authorization };
 }
 
 function startRefusingHttpFixture(): string {
   const http = Bun.serve({
-    hostname: "localhost",
+    hostname: "127.0.0.1",
     port: 0,
     fetch: () => new Response("fixture-refused", { status: 500 }),
   });
   cleanups.push(async () => {
     await http.stop(true);
   });
-  return new URL("/mcp", http.url).href;
+  return `http://127.0.0.1:${String(http.port)}/mcp`;
 }
 
 function track(downstreams: Downstream[]): Downstream[] {
