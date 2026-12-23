@@ -7,6 +7,7 @@ import {
   type ExecLogger,
   type HostEnv,
   type HostTimers,
+  MAX_TIMER_MS,
   requireEnv,
   requireFiniteMs,
   requireNonEmptyString,
@@ -205,8 +206,11 @@ function normalizeOptions(opts: SuperviseOptions): NormalizedOpts {
     cwd: requireNonEmptyString(opts.cwd, "cwd"),
     env: requireEnv(opts.env, "env"),
     signal: requireSignal(opts.signal, "signal"),
-    cancelGraceMs: requireFiniteMs(opts.cancelGraceMs, "cancelGraceMs", { min: 0 }),
-    watchdogMs: requireFiniteMs(opts.watchdogMs, "watchdogMs", { min: 1 }),
+    cancelGraceMs: requireFiniteMs(opts.cancelGraceMs, "cancelGraceMs", {
+      min: 0,
+      max: MAX_TIMER_MS,
+    }),
+    watchdogMs: requireFiniteMs(opts.watchdogMs, "watchdogMs", { min: 1, max: MAX_TIMER_MS }),
     stdin: opts.stdin ?? "pipe",
     outputLimitBytes:
       opts.outputLimitBytes === undefined

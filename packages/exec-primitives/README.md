@@ -29,6 +29,10 @@ Every input that shapes execution is host-supplied and fail-closed:
 - `cancelGraceMs` is required on the supervisor, the conveniences, and
   `startStdioAcpServer`. `watchdogMs` is required on the supervisor and the
   conveniences. No library default exists for either.
+- `watchdogMs`, `cancelGraceMs` and `bootDeadlineMs` must be at most
+  2147483647 ms (2^31-1, about 24.8 days), the largest delay `setTimeout`
+  honours under Node and Bun. A larger value throws `HostInputError` before
+  spawn or before any ACP request, instead of firing after 1 ms.
 - `clientInfo` for `initializeAcpSession` is host-supplied and placed on the
   wire verbatim. There is no built-in client identity.
 - `poolKeyFor` requires a non-empty host `credentialScope` digest; entries under
