@@ -305,6 +305,15 @@ the facade. Boot sequence:
    on each and registers a 1:1 proxy handler on the upstream server.
    Collisions → first wins, stderr warning.
 
+The SDK validates a `tools/call` that omits `arguments` as `{}`
+(1.32 and later), so native tools with only optional inputs run with
+their defaults, `nova.operator.plan` still fails validation on its
+missing `goal`, and a proxy handler forwards `arguments: {}` to the
+downstream. A downstream on an SDK before 1.32 rejects a call
+without `arguments`, so it still gets an object to validate against
+its own input schema. `smoke.test.ts`, `planner-tool.test.ts` and
+`facade-proxy.test.ts` pin all three.
+
 Snapshot is taken **at boot only** — no hot reload. If a downstream
 restarts, the facade's proxy handlers call through a dead client and
 surface the error; the operator restarts the facade to pick up new

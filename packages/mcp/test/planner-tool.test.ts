@@ -262,6 +262,23 @@ describe("nova.operator.plan — MCP tool surface", () => {
     expect(parsed.ok).toBe(false);
     expect(parsed.reason).toBe("empty-goal");
   });
+
+  test("a call that omits arguments fails validation on goal without running the executor", async () => {
+    let called = 0;
+    const exec: PlannerExecutor = {
+      name: "counter",
+      generate() {
+        called++;
+        return Promise.resolve({ ok: true, rawPlan: {} });
+      },
+    };
+    const client = await connected({ plannerTools: sampleTools, plannerExecutor: exec });
+    const result = await client.callTool({ name: "nova.operator.plan" });
+    expect((result as { isError?: boolean }).isError).toBe(true);
+    expect(textOf(result)).toContain("goal");
+    expect(called).toBe(0);
+    expect(auditLines()).toEqual([]);
+  });
 });
 
 describe("runPlanner — pure composition", () => {
