@@ -1,6 +1,12 @@
 import type { Readable, Writable } from "node:stream";
 
-import { type ExecLogger, type HostEnv, type HostTimers, requireFiniteMs } from "./host.js";
+import {
+  type ExecLogger,
+  type HostEnv,
+  type HostTimers,
+  MAX_TIMER_MS,
+  requireFiniteMs,
+} from "./host.js";
 import { superviseProcess } from "./process-supervisor.js";
 
 export interface StdioAcpServerOptions {
@@ -45,7 +51,7 @@ export interface StdioAcpHandle {
 
 // superviseProcess requires a finite watchdog; the largest setTimeout-safe
 // value (~24.8 days) stands in for "no watchdog" on a long-lived child.
-const NO_WATCHDOG = 2_147_483_000;
+const NO_WATCHDOG = MAX_TIMER_MS;
 
 export function startStdioAcpServer(opts: StdioAcpServerOptions): Promise<StdioAcpHandle> {
   // The tail budget is a host input: validate it, and keep exactly one tail —
