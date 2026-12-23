@@ -12,8 +12,9 @@ import { bootDownstream, type Downstream } from "../src/facade/downstream.js";
  * peer sends more than their read-buffer limit without a newline; the facade
  * keeps that default and reports the close as one line that names the
  * downstream (or its own server transport) and the cause, never the request.
- * A downstream that exits on its own gets the same line without a cause; a
- * downstream the facade closes gets none. Downstreams are a fixture MCP server
+ * A downstream that exits on its own gets the same line without a cause,
+ * even when the SDK reported an error quoting a line it sent before exiting;
+ * a downstream the facade closes gets none. Downstreams are a fixture MCP server
  * run by the same Bun binary; the server-side case spawns bin/nova-mcp.ts with
  * a temp HOME and no facade config.
  */
@@ -21,7 +22,8 @@ import { bootDownstream, type Downstream } from "../src/facade/downstream.js";
 const FIXTURE = join(import.meta.dir, "fixtures", "stdio-close-server.ts");
 const BIN = join(import.meta.dir, "..", "bin", "nova-mcp.ts");
 const OVERFLOW = `ReadBuffer exceeded maximum size of ${String(STDIO_DEFAULT_MAX_BUFFER_SIZE)} bytes`;
-const MARKER = "request-content-marker";
+// An identifier, so a JSON.parse error that quotes it quotes all of it.
+const MARKER = "requestContentMarker";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
@@ -90,6 +92,25 @@ describe("facade/downstream stdio close reporting", () => {
       `nova-mcp: downstream "quitter" closed; its tools fail until nova-mcp restarts\n`,
     ]);
   });
+
+  test.each(["unknown-id", "malformed"] as const)(
+    "a downstream that sends a %s line quoting content and exits is reported without it",
+    async (shape) => {
+      const lines = captureStderr();
+      const downstream = await bootFixture("leaker");
+
+      const failure: unknown = await downstream.client
+        .callTool({ name: "close.leak", arguments: { marker: MARKER, shape } })
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as Error).message).toContain("Connection closed");
+      expect(downstreamLines(lines)).toEqual([
+        `nova-mcp: downstream "leaker" closed; its tools fail until nova-mcp restarts\n`,
+      ]);
+      expect(lines.join("")).not.toContain(MARKER);
+    },
+  );
 
   test("closing a downstream from the facade writes no line", async () => {
     const lines = captureStderr();
