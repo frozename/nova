@@ -93,7 +93,9 @@ export interface CapacityError {
 export function detectCapacityError(stderr: string): CapacityError | null {
   if (!stderr) return null;
   const patterns: { provider: string; re: RegExp }[] = [
-    { provider: "google", re: /No capacity available for model ([\w.-]+)/ },
+    // The name must start and end on a word character so sentence punctuation
+    // stays out of it; `models/` is the prefix of a Google API model resource name.
+    { provider: "google", re: /No capacity available for model (?:models\/)?(\w+(?:[.-]+\w+)*)/ },
   ];
   for (const p of patterns) {
     const m = p.re.exec(stderr);

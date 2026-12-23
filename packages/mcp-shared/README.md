@@ -83,7 +83,7 @@ queueMicrotask(() =>
 
 ### Usage reader — `readUsage`
 
-Read usage records back across the day-partitioned JSONL files. Returns `{ records, filesScanned, malformedLines }` — torn-write tolerant (a half-written final line is counted, not thrown). Filter with `since` / `until` (ISO timestamps) and `provider`; a cheap day-boundary pre-filter skips files outside the window before parsing.
+Read usage records back across the day-partitioned JSONL files. Returns `{ records, filesScanned, malformedLines }` — torn-write tolerant (a half-written final line is counted, not thrown). Filter with `since` / `until` (ISO timestamps) and `provider`; a cheap day-boundary pre-filter skips files outside the window before parsing. A `since` or `until` that `Date.parse` cannot read throws a `RangeError` naming the option (an empty string means no bound). Only `<provider>-YYYY-MM-DD.jsonl` files whose date is a real calendar day are read; any other file in the directory, including one named with an impossible date such as `openai-2026-02-30.jsonl`, is skipped whether or not a window is set.
 
 ```ts
 import { readUsage } from "@novaproto/mcp-shared";

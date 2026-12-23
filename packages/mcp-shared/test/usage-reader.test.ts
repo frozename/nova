@@ -109,6 +109,62 @@ describe("readUsage", () => {
   });
 });
 
+describe("readUsage window bounds", () => {
+  test("a since that does not parse is rejected with a RangeError naming it", () => {
+    write("openai-2026-04-17.jsonl", [{ ts: "2026-04-17T10:00:00Z", n: 1 }]);
+    expect(() => readUsage({ dir, since: "yesterday" })).toThrow(RangeError);
+    expect(() => readUsage({ dir, since: "yesterday" })).toThrow(
+      'readUsage: since is not a parseable date: "yesterday"',
+    );
+  });
+
+  test("an until that does not parse is rejected with a RangeError naming it", () => {
+    write("openai-2026-04-17.jsonl", [{ ts: "2026-04-17T10:00:00Z", n: 1 }]);
+    expect(() => readUsage({ dir, until: "tomorrow" })).toThrow(RangeError);
+    expect(() => readUsage({ dir, until: "tomorrow" })).toThrow(
+      'readUsage: until is not a parseable date: "tomorrow"',
+    );
+  });
+
+  test("an unparseable bound is rejected even when the usage dir does not exist", () => {
+    expect(() => readUsage({ dir: join(dir, "does-not-exist"), since: "soon" })).toThrow(
+      RangeError,
+    );
+  });
+
+  test("an empty since or until still means no bound on that side", () => {
+    write("openai-2026-04-17.jsonl", [{ ts: "2026-04-17T10:00:00Z", n: 1 }]);
+    expect(readUsage({ dir, since: "", until: "" }).records.map((r) => r["n"])).toEqual([1]);
+  });
+});
+
+describe("readUsage file-name dates", () => {
+  test("a file name with an impossible date is skipped, with or without a window", () => {
+    write("openai-2026-99-99.jsonl", [{ n: 99 }]);
+    write("openai-2026-02-30.jsonl", [{ n: 30 }]);
+    write("openai-2026-02-29.jsonl", [{ n: 29 }]);
+    write("openai-2026-04-17.jsonl", [{ n: 17 }]);
+    const unbounded = readUsage({ dir });
+    expect(unbounded.filesScanned).toEqual([join(dir, "openai-2026-04-17.jsonl")]);
+    expect(unbounded.records.map((r) => r["n"])).toEqual([17]);
+    // Date.parse rolls 2026-02-29 and 2026-02-30 over into this window.
+    const windowed = readUsage({
+      dir,
+      since: "2026-03-01T00:00:00Z",
+      until: "2026-03-03T00:00:00Z",
+    });
+    expect(windowed.filesScanned).toEqual([]);
+    expect(windowed.records).toEqual([]);
+  });
+
+  test("a real leap day is still read", () => {
+    write("openai-2028-02-29.jsonl", [{ n: 29 }]);
+    const res = readUsage({ dir, since: "2028-02-29T00:00:00Z", until: "2028-03-01T00:00:00Z" });
+    expect(res.filesScanned).toEqual([join(dir, "openai-2028-02-29.jsonl")]);
+    expect(res.records.map((r) => r["n"])).toEqual([29]);
+  });
+});
+
 describe("readUsage provider filter with sanitized provider names (#36)", () => {
   const fixedNow = (): Date => new Date("2026-04-17T10:00:00Z");
 
@@ -141,5 +197,93 @@ describe("readUsage provider filter with sanitized provider names (#36)", () => 
     ]);
     const res = readUsage({ dir, provider: "openai" });
     expect(res.records.map((r) => r["total_tokens"])).toEqual([1, 2, 3]);
+  });
+});
+
+describe("readUsage line shape and window edges", () => {
+  test("JSON lines that parse to a non-object are counted as malformed and dropped", () => {
+    write("openai-2026-04-17.jsonl", [
+      "[1,2]",
+      "42",
+      '"text"',
+      "null",
+      "true",
+      { provider: "openai", total_tokens: 1 },
+    ]);
+    const res = readUsage({ dir });
+    expect(res.records).toEqual([{ provider: "openai", total_tokens: 1 }]);
+    expect(res.malformedLines).toBe(5);
+  });
+
+  test("a record without a string ts, or with an unparseable ts, is kept whatever the window", () => {
+    write("openai-2026-04-17.jsonl", [
+      { ts: "2026-04-17T12:00:00Z", n: 1 },
+      { n: 2 },
+      { ts: 1_776_420_000_000, n: 3 },
+      { ts: "not a date", n: 4 },
+    ]);
+    const res = readUsage({
+      dir,
+      since: "2026-04-17T13:00:00Z",
+      until: "2026-04-17T14:00:00Z",
+    });
+    expect(res.records.map((r) => r["n"])).toEqual([2, 3, 4]);
+  });
+
+  test("since is inclusive and until is exclusive at the exact millisecond", () => {
+    write("openai-2026-04-17.jsonl", [
+      { ts: "2026-04-17T09:59:59.999Z", n: 1 },
+      { ts: "2026-04-17T10:00:00.000Z", n: 2 },
+      { ts: "2026-04-17T11:59:59.999Z", n: 3 },
+      { ts: "2026-04-17T12:00:00.000Z", n: 4 },
+    ]);
+    const res = readUsage({
+      dir,
+      since: "2026-04-17T10:00:00.000Z",
+      until: "2026-04-17T12:00:00.000Z",
+    });
+    expect(res.records.map((r) => r["n"])).toEqual([2, 3]);
+  });
+
+  test("the day pre-filter skips the day ending at since and the day starting at until", () => {
+    write("openai-2026-04-16.jsonl", [{ n: 16 }]);
+    write("openai-2026-04-17.jsonl", [{ n: 17 }]);
+    write("openai-2026-04-18.jsonl", [{ n: 18 }]);
+    const res = readUsage({
+      dir,
+      since: "2026-04-17T00:00:00Z",
+      until: "2026-04-18T00:00:00Z",
+    });
+    expect(res.filesScanned).toEqual([join(dir, "openai-2026-04-17.jsonl")]);
+    expect(res.records.map((r) => r["n"])).toEqual([17]);
+  });
+
+  test("a day that only partly overlaps the window is still read", () => {
+    write("openai-2026-04-17.jsonl", [{ n: 17 }]);
+    const res = readUsage({
+      dir,
+      since: "2026-04-17T23:59:59.999Z",
+      until: "2026-04-18T00:00:00Z",
+    });
+    expect(res.filesScanned).toEqual([join(dir, "openai-2026-04-17.jsonl")]);
+  });
+
+  test("a hyphenated provider is split from the trailing date, so a shorter prefix does not match it", () => {
+    write("openai-compat-2026-04-17.jsonl", [{ provider: "openai-compat", n: 1 }]);
+    write("openai-2026-04-17.jsonl", [{ provider: "openai", n: 2 }]);
+    const compat = readUsage({ dir, provider: "openai-compat" });
+    expect(compat.filesScanned).toEqual([join(dir, "openai-compat-2026-04-17.jsonl")]);
+    expect(compat.records.map((r) => r["n"])).toEqual([1]);
+    const plain = readUsage({ dir, provider: "openai" });
+    expect(plain.filesScanned).toEqual([join(dir, "openai-2026-04-17.jsonl")]);
+    expect(plain.records.map((r) => r["n"])).toEqual([2]);
+  });
+
+  test("records come back in file-name order, then line order within a file", () => {
+    write("zeta-2026-04-17.jsonl", [{ n: 3 }]);
+    write("alpha-2026-04-18.jsonl", [{ n: 2 }]);
+    write("alpha-2026-04-17.jsonl", [{ n: 0 }, { n: 1 }]);
+    const res = readUsage({ dir });
+    expect(res.records.map((r) => r["n"])).toEqual([0, 1, 2, 3]);
   });
 });
