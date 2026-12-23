@@ -109,6 +109,35 @@ describe("readUsage", () => {
   });
 });
 
+describe("readUsage window bounds", () => {
+  test("a since that does not parse is rejected with a RangeError naming it", () => {
+    write("openai-2026-04-17.jsonl", [{ ts: "2026-04-17T10:00:00Z", n: 1 }]);
+    expect(() => readUsage({ dir, since: "yesterday" })).toThrow(RangeError);
+    expect(() => readUsage({ dir, since: "yesterday" })).toThrow(
+      'readUsage: since is not a parseable date: "yesterday"',
+    );
+  });
+
+  test("an until that does not parse is rejected with a RangeError naming it", () => {
+    write("openai-2026-04-17.jsonl", [{ ts: "2026-04-17T10:00:00Z", n: 1 }]);
+    expect(() => readUsage({ dir, until: "tomorrow" })).toThrow(RangeError);
+    expect(() => readUsage({ dir, until: "tomorrow" })).toThrow(
+      'readUsage: until is not a parseable date: "tomorrow"',
+    );
+  });
+
+  test("an unparseable bound is rejected even when the usage dir does not exist", () => {
+    expect(() => readUsage({ dir: join(dir, "does-not-exist"), since: "soon" })).toThrow(
+      RangeError,
+    );
+  });
+
+  test("an empty since or until still means no bound on that side", () => {
+    write("openai-2026-04-17.jsonl", [{ ts: "2026-04-17T10:00:00Z", n: 1 }]);
+    expect(readUsage({ dir, since: "", until: "" }).records.map((r) => r["n"])).toEqual([1]);
+  });
+});
+
 describe("readUsage provider filter with sanitized provider names (#36)", () => {
   const fixedNow = (): Date => new Date("2026-04-17T10:00:00Z");
 

@@ -83,7 +83,7 @@ queueMicrotask(() =>
 
 ### Usage reader — `readUsage`
 
-Read usage records back across the day-partitioned JSONL files. Returns `{ records, filesScanned, malformedLines }` — torn-write tolerant (a half-written final line is counted, not thrown). Filter with `since` / `until` (ISO timestamps) and `provider`; a cheap day-boundary pre-filter skips files outside the window before parsing.
+Read usage records back across the day-partitioned JSONL files. Returns `{ records, filesScanned, malformedLines }` — torn-write tolerant (a half-written final line is counted, not thrown). Filter with `since` / `until` (ISO timestamps) and `provider`; a cheap day-boundary pre-filter skips files outside the window before parsing. A `since` or `until` that `Date.parse` cannot read throws a `RangeError` naming the option (an empty string means no bound).
 
 ```ts
 import { readUsage } from "@novaproto/mcp-shared";

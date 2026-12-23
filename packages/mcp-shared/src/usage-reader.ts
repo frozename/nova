@@ -22,9 +22,11 @@ import { defaultUsageDir, usageProviderSlug } from "./usage.js";
 export interface UsageReadOptions {
   /** Override usage dir; defaults to `defaultUsageDir()`. */
   dir?: string;
-  /** Inclusive lower bound on record ts (ISO). */
+  /** Inclusive lower bound on record ts (ISO). A value `Date.parse`
+   *  cannot read throws a `RangeError`; an empty string means no bound. */
   since?: string;
-  /** Exclusive upper bound on record ts (ISO). */
+  /** Exclusive upper bound on record ts (ISO). A value `Date.parse`
+   *  cannot read throws a `RangeError`; an empty string means no bound. */
   until?: string;
   /** Restrict to a single provider: only files named with
    *  `usageProviderSlug(provider)` are read (speeds up large usage
@@ -85,6 +87,16 @@ function shouldReadFile(
   return parsed;
 }
 
+/** An absent or empty bound is open; any other value must parse. */
+function parseBound(option: "since" | "until", value: string | undefined, open: number): number {
+  if (!value) return open;
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) {
+    throw new RangeError(`readUsage: ${option} is not a parseable date: ${JSON.stringify(value)}`);
+  }
+  return ms;
+}
+
 /** True when a record's `ts` (if any) falls inside [since, until). */
 function inWindow(rec: Record<string, unknown>, window: TimeWindow): boolean {
   const ts = rec["ts"];
@@ -132,14 +144,14 @@ function collectFromBody(
 }
 
 export function readUsage(opts: UsageReadOptions = {}): UsageReadResult {
+  const window: TimeWindow = {
+    sinceMs: parseBound("since", opts.since, -Infinity),
+    untilMs: parseBound("until", opts.until, Infinity),
+  };
   const dir = opts.dir ?? defaultUsageDir();
   const result: UsageReadResult = { records: [], filesScanned: [], malformedLines: 0 };
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- usage dir is an internal path (defaultUsageDir or test-injected), not user request input.
   if (!existsSync(dir)) return result;
-  const window: TimeWindow = {
-    sinceMs: opts.since ? Date.parse(opts.since) : -Infinity,
-    untilMs: opts.until ? Date.parse(opts.until) : Infinity,
-  };
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- same internal usage dir as the existsSync above.
   for (const name of readdirSync(dir).sort()) {
     if (!shouldReadFile(name, opts, window)) continue;
