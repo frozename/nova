@@ -24,7 +24,7 @@ npm install @novaproto/contracts
 # or: bun add @novaproto/contracts
 ```
 
-Range in `package.json`: `"@novaproto/contracts": "^0.1.0"`.
+Range in `package.json`: `"@novaproto/contracts": "^0.2.1"`.
 
 ## What it gives you
 

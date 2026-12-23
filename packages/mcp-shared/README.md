@@ -24,7 +24,7 @@ npm install @novaproto/mcp-shared
 # or: bun add @novaproto/mcp-shared
 ```
 
-Range in `package.json`: `"@novaproto/mcp-shared": "^0.1.0"`. Depends on [`@novaproto/contracts`](https://www.npmjs.com/package/@novaproto/contracts) for the shared usage/pricing schemas and on `yaml` for pricing catalogs.
+Range in `package.json`: `"@novaproto/mcp-shared": "^0.2.1"`. Depends on [`@novaproto/contracts`](https://www.npmjs.com/package/@novaproto/contracts) for the shared usage/pricing schemas and on `yaml` for pricing catalogs.
 
 ## Helpers
 
