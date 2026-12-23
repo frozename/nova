@@ -109,6 +109,62 @@ describe("readUsage", () => {
   });
 });
 
+describe("readUsage window bounds", () => {
+  test("a since that does not parse is rejected with a RangeError naming it", () => {
+    write("openai-2026-04-17.jsonl", [{ ts: "2026-04-17T10:00:00Z", n: 1 }]);
+    expect(() => readUsage({ dir, since: "yesterday" })).toThrow(RangeError);
+    expect(() => readUsage({ dir, since: "yesterday" })).toThrow(
+      'readUsage: since is not a parseable date: "yesterday"',
+    );
+  });
+
+  test("an until that does not parse is rejected with a RangeError naming it", () => {
+    write("openai-2026-04-17.jsonl", [{ ts: "2026-04-17T10:00:00Z", n: 1 }]);
+    expect(() => readUsage({ dir, until: "tomorrow" })).toThrow(RangeError);
+    expect(() => readUsage({ dir, until: "tomorrow" })).toThrow(
+      'readUsage: until is not a parseable date: "tomorrow"',
+    );
+  });
+
+  test("an unparseable bound is rejected even when the usage dir does not exist", () => {
+    expect(() => readUsage({ dir: join(dir, "does-not-exist"), since: "soon" })).toThrow(
+      RangeError,
+    );
+  });
+
+  test("an empty since or until still means no bound on that side", () => {
+    write("openai-2026-04-17.jsonl", [{ ts: "2026-04-17T10:00:00Z", n: 1 }]);
+    expect(readUsage({ dir, since: "", until: "" }).records.map((r) => r["n"])).toEqual([1]);
+  });
+});
+
+describe("readUsage file-name dates", () => {
+  test("a file name with an impossible date is skipped, with or without a window", () => {
+    write("openai-2026-99-99.jsonl", [{ n: 99 }]);
+    write("openai-2026-02-30.jsonl", [{ n: 30 }]);
+    write("openai-2026-02-29.jsonl", [{ n: 29 }]);
+    write("openai-2026-04-17.jsonl", [{ n: 17 }]);
+    const unbounded = readUsage({ dir });
+    expect(unbounded.filesScanned).toEqual([join(dir, "openai-2026-04-17.jsonl")]);
+    expect(unbounded.records.map((r) => r["n"])).toEqual([17]);
+    // Date.parse rolls 2026-02-29 and 2026-02-30 over into this window.
+    const windowed = readUsage({
+      dir,
+      since: "2026-03-01T00:00:00Z",
+      until: "2026-03-03T00:00:00Z",
+    });
+    expect(windowed.filesScanned).toEqual([]);
+    expect(windowed.records).toEqual([]);
+  });
+
+  test("a real leap day is still read", () => {
+    write("openai-2028-02-29.jsonl", [{ n: 29 }]);
+    const res = readUsage({ dir, since: "2028-02-29T00:00:00Z", until: "2028-03-01T00:00:00Z" });
+    expect(res.filesScanned).toEqual([join(dir, "openai-2028-02-29.jsonl")]);
+    expect(res.records.map((r) => r["n"])).toEqual([29]);
+  });
+});
+
 describe("readUsage provider filter with sanitized provider names (#36)", () => {
   const fixedNow = (): Date => new Date("2026-04-17T10:00:00Z");
 

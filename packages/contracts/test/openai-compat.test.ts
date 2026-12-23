@@ -1582,6 +1582,21 @@ describe("openai-compat — error member discrimination", () => {
     }
   });
 
+  test("truthy error members that are neither a string nor an object are ignored too", async () => {
+    for (const shape of ["true", "1", "-1.5"]) {
+      const { port, stop } = sseServer([
+        `data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"ok"}}],"error":${shape}}\n\n`,
+        "data: [DONE]\n\n",
+      ]);
+      try {
+        const events = await drainEvents(port);
+        expect(events.map((e) => e.type)).toEqual(["chunk", "done"]);
+      } finally {
+        stop();
+      }
+    }
+  });
+
   test("a bare empty-object error frame mid-stream does not terminate", async () => {
     const { port, stop } = sseServer([
       'data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"a"}}]}\n\n',

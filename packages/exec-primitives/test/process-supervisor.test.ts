@@ -1046,3 +1046,40 @@ test("[B10] startStdioAcpServer requires stderrTailBytes and keeps one bounded t
     cleanupDir(dir);
   }
 });
+
+describe("detectCapacityError model name", () => {
+  test("a sentence-final full stop is not part of the model name", () => {
+    expect(lib.detectCapacityError("No capacity available for model large-2.5-pro.")).toEqual({
+      provider: "google",
+      model: "large-2.5-pro",
+      raw: "No capacity available for model large-2.5-pro",
+    });
+    expect(
+      lib.detectCapacityError("No capacity available for model large-2.5-pro.\nRetrying in 5s")
+        ?.model,
+    ).toBe("large-2.5-pro");
+  });
+
+  test("dots and hyphens inside the name are kept, trailing ones are dropped", () => {
+    expect(
+      lib.detectCapacityError("No capacity available for model large-2.5-pro-preview...")?.model,
+    ).toBe("large-2.5-pro-preview");
+  });
+
+  test("a models/<name> resource name yields the name after the prefix", () => {
+    expect(
+      lib.detectCapacityError("No capacity available for model models/large-2.5-pro on the server"),
+    ).toEqual({
+      provider: "google",
+      model: "large-2.5-pro",
+      raw: "No capacity available for model models/large-2.5-pro",
+    });
+    expect(
+      lib.detectCapacityError("No capacity available for model models/large-2.5-pro.")?.model,
+    ).toBe("large-2.5-pro");
+  });
+
+  test("a name made only of punctuation is not a capacity error", () => {
+    expect(lib.detectCapacityError("No capacity available for model ...")).toBeNull();
+  });
+});
