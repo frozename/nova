@@ -16,6 +16,8 @@ export interface TransportPeer {
  * Writes one stderr line when `peer`'s transport closes, unless `expected()`
  * returns true at that moment: `nova-mcp: <subject> closed (<cause>);
  * <consequence>`, with the cause present only for a read-buffer overflow.
+ * An overflow is written when `onerror` reports it, and a later `onclose`
+ * writes nothing more; any other close is written from `onclose`.
  * Replaces any `onclose` / `onerror` already set on `peer`.
  */
 export function reportTransportClose(
@@ -24,13 +26,20 @@ export function reportTransportClose(
   consequence: string,
   expected: () => boolean = () => false,
 ): void {
-  let cause: string | undefined;
-  peer.onerror = (error): void => {
-    if (READ_BUFFER_OVERFLOW.test(error.message)) cause = error.message;
-  };
-  peer.onclose = (): void => {
-    if (expected()) return;
+  let reported = false;
+  const report = (cause?: string): void => {
+    if (reported || expected()) return;
+    reported = true;
     const detail = cause === undefined ? "" : ` (${cause})`;
     process.stderr.write(`nova-mcp: ${subject} closed${detail}; ${consequence}\n`);
+  };
+  // Reported at once: a stdio client transport fires onclose only after the
+  // child's stdio has closed, which a wrapper that does not exec its server
+  // may never do.
+  peer.onerror = (error): void => {
+    if (READ_BUFFER_OVERFLOW.test(error.message)) report(error.message);
+  };
+  peer.onclose = (): void => {
+    report();
   };
 }
