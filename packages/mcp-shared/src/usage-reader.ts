@@ -45,7 +45,13 @@ export interface UsageReadResult {
   malformedLines: number;
 }
 
-function parseFilename(name: string): { provider: string; date: string } | null {
+interface ParsedFilename {
+  provider: string;
+  date: string;
+  dayStartMs: number;
+}
+
+function parseFilename(name: string): ParsedFilename | null {
   // `<provider>-YYYY-MM-DD.jsonl` — provider may contain letters /
   // digits / dot / underscore / hyphen. Match greedily on the
   // trailing date so providers with hyphens (e.g. `openai-compat`)
@@ -54,7 +60,14 @@ function parseFilename(name: string): { provider: string; date: string } | null 
   const provider = m?.[1];
   const date = m?.[2];
   if (provider === undefined || date === undefined) return null;
-  return { provider, date };
+  // Date.parse gives NaN for an out-of-range month (2026-99-99) but rolls an
+  // out-of-range day over (2026-02-30 becomes 03-02), so only a date that
+  // round-trips names a real day the window check can trust.
+  const dayStartMs = Date.parse(`${date}T00:00:00Z`);
+  if (Number.isNaN(dayStartMs) || new Date(dayStartMs).toISOString().slice(0, 10) !== date) {
+    return null;
+  }
+  return { provider, date, dayStartMs };
 }
 
 interface TimeWindow {
@@ -64,15 +77,16 @@ interface TimeWindow {
 
 /**
  * Decide whether a file can be skipped without reading it: wrong
- * extension, non-conforming filename, provider mismatch, or a day
- * that falls entirely outside the requested window. Returns the
- * parsed filename when the file should be read, else `null`.
+ * extension, non-conforming filename (including an impossible date),
+ * provider mismatch, or a day that falls entirely outside the
+ * requested window. Returns the parsed filename when the file should
+ * be read, else `null`.
  */
 function shouldReadFile(
   name: string,
   opts: UsageReadOptions,
   window: TimeWindow,
-): { provider: string; date: string } | null {
+): ParsedFilename | null {
   if (!name.endsWith(".jsonl")) return null;
   const parsed = parseFilename(name);
   if (!parsed) return null;
@@ -80,10 +94,9 @@ function shouldReadFile(
   // Skip files whose date is strictly before `since`'s day or
   // strictly after `until`'s day. Cheap pre-filter — saves reading
   // entire files that can't contain matching records.
-  const dayStartMs = Date.parse(`${parsed.date}T00:00:00Z`);
-  const dayEndMs = dayStartMs + 86400_000;
+  const dayEndMs = parsed.dayStartMs + 86400_000;
   if (dayEndMs <= window.sinceMs) return null;
-  if (dayStartMs >= window.untilMs) return null;
+  if (parsed.dayStartMs >= window.untilMs) return null;
   return parsed;
 }
 
