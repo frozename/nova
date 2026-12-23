@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 
+import { MAX_TIMER_MS } from "../src/host.ts";
 import * as lib from "../src/index.ts";
 import {
   catchRejection,
@@ -282,6 +283,95 @@ describe("[B10] required host inputs", () => {
       ).toThrow(lib.HostInputError);
       await sleep(300);
       expect(markerAbsent(marker)).toBe(true);
+    } finally {
+      cleanupDir(dir);
+    }
+  });
+});
+
+// Bun and Node run any delay above MAX_TIMER_MS after 1 ms, so each timer input
+// one step past the bound must be refused before spawn, not armed.
+const OVER_TIMER_MAX = [MAX_TIMER_MS + 0.5, MAX_TIMER_MS + 1] as const;
+
+function thrownBy(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (err: unknown) {
+    return err;
+  }
+  return undefined;
+}
+
+describe("[B10] timer inputs fit setTimeout", () => {
+  for (const field of ["watchdogMs", "cancelGraceMs"] as const) {
+    test(`[B10] superviseProcess refuses ${field} above MAX_TIMER_MS before spawn`, () => {
+      const dir = makeTmpDir("timer-over-max");
+      const events: lib.SupervisorEvent[] = [];
+      try {
+        for (const value of OVER_TIMER_MAX) {
+          const err = thrownBy(() =>
+            lib.superviseProcess({
+              command: "sh",
+              args: ["-c", "exit 0"],
+              cwd: dir,
+              env: hostEnv(dir),
+              signal: new AbortController().signal,
+              cancelGraceMs: 200,
+              watchdogMs: 10_000,
+              [field]: value,
+              onProcessEvent: (event) => {
+                events.push(event);
+              },
+            }),
+          );
+          expect(err).toBeInstanceOf(lib.HostInputError);
+          expect((err as lib.HostInputError).field).toBe(field);
+        }
+        expect(events).toEqual([]);
+      } finally {
+        cleanupDir(dir);
+      }
+    });
+
+    test(`[B10] startStdioAcpServer refuses ${field} above MAX_TIMER_MS before spawn`, () => {
+      const dir = makeTmpDir("server-timer-over-max");
+      try {
+        for (const value of OVER_TIMER_MAX) {
+          const err = thrownBy(() =>
+            lib.startStdioAcpServer({
+              command: "sh",
+              args: ["-c", "exit 0"],
+              cwd: dir,
+              env: hostEnv(dir),
+              signal: new AbortController().signal,
+              cancelGraceMs: 200,
+              stderrTailBytes: 1024,
+              [field]: value,
+            }),
+          );
+          expect(err).toBeInstanceOf(lib.HostInputError);
+          expect((err as lib.HostInputError).field).toBe(field);
+        }
+      } finally {
+        cleanupDir(dir);
+      }
+    });
+  }
+
+  test("[B10] watchdogMs and cancelGraceMs of exactly MAX_TIMER_MS let the child run to exit", async () => {
+    const dir = makeTmpDir("timer-at-max");
+    try {
+      // The child outlives a 1 ms timer, so an overflowed watchdog would kill it.
+      const exit = await lib.superviseProcess({
+        command: "sh",
+        args: ["-c", "sleep 0.2; exit 0"],
+        cwd: dir,
+        env: hostEnv(dir),
+        signal: new AbortController().signal,
+        cancelGraceMs: MAX_TIMER_MS,
+        watchdogMs: MAX_TIMER_MS,
+      }).exit;
+      expect({ outcome: exit.outcome, code: exit.code }).toEqual({ outcome: "exited", code: 0 });
     } finally {
       cleanupDir(dir);
     }

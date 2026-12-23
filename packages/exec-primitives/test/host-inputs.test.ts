@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   HostInputError,
+  MAX_TIMER_MS,
   requireEnv,
   requireFiniteMs,
   requireNonEmptyString,
@@ -114,6 +115,47 @@ describe("requireFiniteMs", () => {
         "expected a finite number >= 1",
       );
     }
+  });
+
+  test("MAX_TIMER_MS is 2^31 - 1, the largest delay setTimeout honours", () => {
+    expect(MAX_TIMER_MS).toBe(2 ** 31 - 1);
+    expect(MAX_TIMER_MS).toBe(2_147_483_647);
+  });
+
+  test("with a max accepts the max itself and the min", () => {
+    expect(requireFiniteMs(MAX_TIMER_MS, "watchdogMs", { min: 1, max: MAX_TIMER_MS })).toBe(
+      MAX_TIMER_MS,
+    );
+    expect(requireFiniteMs(1, "watchdogMs", { min: 1, max: MAX_TIMER_MS })).toBe(1);
+    expect(requireFiniteMs(0, "cancelGraceMs", { min: 0, max: MAX_TIMER_MS })).toBe(0);
+  });
+
+  test("with a max rejects any value above it, a fraction included, and names both bounds", () => {
+    const values: unknown[] = [MAX_TIMER_MS + 0.5, MAX_TIMER_MS + 1, Number.MAX_SAFE_INTEGER];
+    for (const value of values) {
+      expectRejected(
+        () => requireFiniteMs(value, "watchdogMs", { min: 1, max: MAX_TIMER_MS }),
+        "watchdogMs",
+        "expected a finite number >= 1 and <= 2147483647",
+      );
+    }
+  });
+
+  test("with a max rejects a value below the min, NaN and Infinity, naming both bounds", () => {
+    const values: unknown[] = [0, Number.NaN, Number.POSITIVE_INFINITY, "5"];
+    for (const value of values) {
+      expectRejected(
+        () => requireFiniteMs(value, "bootDeadlineMs", { min: 1, max: MAX_TIMER_MS }),
+        "bootDeadlineMs",
+        "expected a finite number >= 1 and <= 2147483647",
+      );
+    }
+  });
+
+  test("without a max accepts a value above MAX_TIMER_MS", () => {
+    expect(requireFiniteMs(MAX_TIMER_MS + 1, "outputLimitBytes", { min: 1 })).toBe(
+      MAX_TIMER_MS + 1,
+    );
   });
 });
 
