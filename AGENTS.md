@@ -35,7 +35,7 @@ shapes here; put them in the consumer.
   paths (standard NodeNext + ESM).
 - Zod 4.3+ (`z.enum`, `z.discriminatedUnion`, `.partial()` for
   forward-compat record shapes).
-- `@modelcontextprotocol/sdk` 1.29.0.
+- `@modelcontextprotocol/sdk` 1.32.3.
 - `yaml` for the three operator YAMLs the MCP facade reads.
 - **No framework** — no Nest, no Express, no tRPC in this repo.
 

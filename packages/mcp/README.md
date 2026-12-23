@@ -122,7 +122,7 @@ const snapshot = computeCostSnapshot({ days: 7 });
 
 ## Dependencies
 
-Built on [`@modelcontextprotocol/sdk`](https://www.npmjs.com/package/@modelcontextprotocol/sdk) `1.29.0`, [`@novaproto/contracts`](https://www.npmjs.com/package/@novaproto/contracts), and [`@novaproto/mcp-shared`](https://www.npmjs.com/package/@novaproto/mcp-shared). Internal `workspace:*` ranges are rewritten to concrete semver on publish, so consumers always pull a real version range.
+Built on [`@modelcontextprotocol/sdk`](https://www.npmjs.com/package/@modelcontextprotocol/sdk) `1.32.3`, [`@novaproto/contracts`](https://www.npmjs.com/package/@novaproto/contracts), and [`@novaproto/mcp-shared`](https://www.npmjs.com/package/@novaproto/mcp-shared). Internal `workspace:*` ranges are rewritten to concrete semver on publish, so consumers always pull a real version range.
 
 ## License
 
