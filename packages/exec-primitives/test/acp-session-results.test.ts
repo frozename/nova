@@ -59,8 +59,7 @@ function neverSettle(): void {
 }
 
 describe("initializeAcpSession client guard", () => {
-  test("a client without a request method throws HostInputError(client) before any request", async () => {
-    const recorded = stubClient(okAnswer({}));
+  test("a client without a request method throws HostInputError(client)", async () => {
     for (const client of [null, {}, { request: "initialize" }]) {
       const err = await catchRejection(
         lib.initializeAcpSession(opts(client as unknown as lib.AcpSessionClient)),
@@ -68,6 +67,16 @@ describe("initializeAcpSession client guard", () => {
       expect(err).toBeInstanceOf(lib.HostInputError);
       expect((err as lib.HostInputError).field).toBe("client");
     }
+  });
+
+  // A function is the only refused client that still carries a working
+  // request method, so it is the case that shows nothing is sent first.
+  test("a function carrying a request method throws HostInputError(client) before any request", async () => {
+    const recorded = stubClient(okAnswer({}));
+    const callable = Object.assign(() => undefined, { request: recorded.client.request });
+    const err = await catchRejection(lib.initializeAcpSession(opts(callable)));
+    expect(err).toBeInstanceOf(lib.HostInputError);
+    expect((err as lib.HostInputError).field).toBe("client");
     expect(recorded.calls).toEqual([]);
   });
 });
