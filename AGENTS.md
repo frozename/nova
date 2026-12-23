@@ -28,8 +28,8 @@ shapes here; put them in the consumer.
 
 ## Tech stack
 
-- Bun 1.3.14 as the dev + CI runtime (`bun test`, `bun install`,
-  `bun run …`); pinned in both workflows. Published packages are
+- Bun 1.4.3 as the dev + CI runtime (`bun test`, `bun install`,
+  `bun run …`); pinned in every workflow. Published packages are
   node-portable — Bun is not required to consume them.
 - TypeScript 5.9+, `"type": "module"`, `.js` import specifiers on TS
   paths (standard NodeNext + ESM).
