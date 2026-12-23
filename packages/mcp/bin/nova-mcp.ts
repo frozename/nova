@@ -4,6 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { loadConfig } from "../src/facade/config.js";
 import { bootAll, closeAll, type Downstream } from "../src/facade/downstream.js";
 import { mountProxyTools } from "../src/facade/proxy.js";
+import { reportTransportClose } from "../src/facade/transport-close.js";
 import { buildNovaMcpServer } from "../src/server.js";
 import { registerUnifiedTools } from "../src/tools/unified.js";
 
@@ -69,6 +70,11 @@ async function main(): Promise<void> {
     void shutdown("SIGTERM");
   });
 
+  reportTransportClose(
+    server.server,
+    "stdio server transport",
+    "nova-mcp reads no further requests",
+  );
   const transport = new StdioServerTransport();
   await server.connect(transport);
   process.stderr.write("nova-mcp: ready (stdio)\n");

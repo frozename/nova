@@ -12,7 +12,8 @@ import { bootDownstream } from "../src/facade/downstream.js";
  * only while it stays on the endpoint's origin, and it can do so only
  * because the facade's bearer `fetch` hands the transport's `redirect`
  * option through unchanged; dropping it would let the runtime `fetch`
- * follow any redirect on its own, to any host.
+ * follow any redirect on its own, to any host. The refusals also pin the
+ * error text that AGENTS.md and the package README quote.
  */
 
 const TOKEN = "fixture-token";
@@ -33,6 +34,18 @@ function httpSpec(url: URL): DownstreamSpec {
 afterEach(async () => {
   await Promise.all(servers.splice(0).map((s) => s.stop(true)));
 });
+
+/** Boots `spec` and returns the error it fails with. */
+async function bootFailure(spec: DownstreamSpec): Promise<Error> {
+  try {
+    const downstream = await bootDownstream(spec);
+    await downstream.close();
+  } catch (error) {
+    if (error instanceof Error) return error;
+    throw error;
+  }
+  throw new Error(`downstream "${spec.name}" booted`);
+}
 
 describe("facade/downstream HTTP redirects", () => {
   test("follows a redirect within the origin and sends the token to the target", async () => {
@@ -81,15 +94,51 @@ describe("facade/downstream HTTP redirects", () => {
         }),
     );
 
-    let failure: unknown;
-    try {
-      const downstream = await bootDownstream(httpSpec(new URL("/mcp", entry.url)));
-      await downstream.close();
-    } catch (error) {
-      failure = error;
-    }
-    expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toContain("not followed");
+    const failure = await bootFailure(httpSpec(new URL("/mcp", entry.url)));
+    expect(failure.message).toContain(
+      `Error POSTing to endpoint: Redirect to ${new URL("/mcp", other.url).href} not followed (redirectPolicy: 'same-origin')`,
+    );
     expect(reached).toEqual([]);
+  });
+
+  test("refuses an http to https redirect on the same host when it changes the port", async () => {
+    let connections = 0;
+    const listener = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        data: (): void => undefined,
+        open: (): void => {
+          connections += 1;
+        },
+      },
+    });
+    const target = `https://127.0.0.1:${String(listener.port)}/mcp`;
+    const entry = serve(() => new Response(null, { headers: { location: target }, status: 308 }));
+
+    try {
+      const failure = await bootFailure(httpSpec(new URL("/mcp", entry.url)));
+      expect(failure.message).toContain(`Redirect to ${target} not followed`);
+      expect(connections).toBe(0);
+    } finally {
+      listener.stop(true);
+    }
+  });
+
+  test("refuses a same-origin redirect that adds userinfo and names the target without it", async () => {
+    const paths: string[] = [];
+    const entry = serve((req) => {
+      const url = new URL(req.url);
+      paths.push(url.pathname);
+      const location = `http://fixture-user:fixture-password@${url.host}/moved`;
+      return new Response(null, { headers: { location }, status: 307 });
+    });
+
+    const failure = await bootFailure(httpSpec(new URL("/mcp", entry.url)));
+    expect(failure.message).toContain(
+      `Redirect to ${new URL("/moved", entry.url).href} not followed`,
+    );
+    expect(failure.message).not.toContain("fixture-password");
+    expect(paths).toEqual(["/mcp"]);
   });
 });
