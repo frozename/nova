@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
+import { MAX_TIMER_MS } from "../src/host.ts";
 import * as lib from "../src/index.ts";
 import {
   catchRejection,
@@ -48,6 +49,22 @@ function stubOpts(client: lib.AcpSessionClient): BootstrapOpts {
 // A request that never answers, so a request sent by mistake cannot reject later.
 function neverSettle(): void {
   // Intentionally never resolves or rejects.
+}
+
+// Answers after a real delay longer than 1 ms, the delay Bun and Node fall back
+// to for an oversized setTimeout, so an overflowed deadline would win the race.
+function recordingClient(calls: string[]): lib.AcpSessionClient {
+  return {
+    request: (method: string): Promise<unknown> => {
+      calls.push(method);
+      const result = method === "initialize" ? { authMethods: [] } : { sessionId: "stub-session" };
+      return new Promise<unknown>((resolve) => {
+        setTimeout(() => {
+          resolve(result);
+        }, 20);
+      });
+    },
+  };
 }
 
 describe("[B6] session bootstrap", () => {
@@ -246,5 +263,28 @@ describe("[B6] session bootstrap", () => {
     } finally {
       nowSpy.mockRestore();
     }
+  });
+
+  test("[B6] a bootDeadlineMs above MAX_TIMER_MS throws HostInputError before any request", async () => {
+    const calls: string[] = [];
+    const client = recordingClient(calls);
+    for (const bootDeadlineMs of [MAX_TIMER_MS + 0.5, MAX_TIMER_MS + 1]) {
+      const err = await catchRejection(
+        lib.initializeAcpSession({ ...stubOpts(client), bootDeadlineMs }),
+      );
+      expect(err).toBeInstanceOf(lib.HostInputError);
+      expect((err as lib.HostInputError).field).toBe("bootDeadlineMs");
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("[B6] a bootDeadlineMs of exactly MAX_TIMER_MS does not expire during the bootstrap", async () => {
+    const calls: string[] = [];
+    const session = await lib.initializeAcpSession({
+      ...stubOpts(recordingClient(calls)),
+      bootDeadlineMs: MAX_TIMER_MS,
+    });
+    expect(session.sessionId).toBe("stub-session");
+    expect(calls).toEqual(["initialize", "session/new"]);
   });
 });

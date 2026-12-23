@@ -1,6 +1,7 @@
 import {
   type ExecLogger,
   HostInputError,
+  MAX_TIMER_MS,
   requireFiniteMs,
   requireNonEmptyString,
   requireSignal,
@@ -115,7 +116,10 @@ function validateBootstrapInputs(opts: InitializeAcpSessionOptions): BootstrapIn
     client: clientValue as AcpSessionClient,
     cwd: requireNonEmptyString(opts.cwd, "cwd"),
     signal: requireSignal(opts.signal, "signal"),
-    bootDeadlineMs: requireFiniteMs(opts.bootDeadlineMs, "bootDeadlineMs", { min: 1 }),
+    bootDeadlineMs: requireFiniteMs(opts.bootDeadlineMs, "bootDeadlineMs", {
+      min: 1,
+      max: MAX_TIMER_MS,
+    }),
     protocolVersion: requireFiniteMs(opts.protocolVersion, "protocolVersion", { min: 1 }),
     selectAuthMethod: opts.selectAuthMethod,
   };

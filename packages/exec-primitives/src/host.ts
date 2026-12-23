@@ -29,10 +29,25 @@ export function requireNonEmptyString(value: unknown, field: string): string {
   return value;
 }
 
-export function requireFiniteMs(value: unknown, field: string, opts?: { min?: number }): number {
+// Bun and Node run any setTimeout delay above 2^31-1 ms (~24.8 days) after
+// 1 ms instead, so a timer input past this bound would fire almost at once.
+export const MAX_TIMER_MS = 2_147_483_647;
+
+export function requireFiniteMs(
+  value: unknown,
+  field: string,
+  opts?: { min?: number; max?: number },
+): number {
   const min = opts?.min ?? 0;
-  if (typeof value !== "number" || !Number.isFinite(value) || value < min) {
-    throw new HostInputError(field, `expected a finite number >= ${String(min)}`);
+  const max = opts?.max;
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    value < min ||
+    (max !== undefined && value > max)
+  ) {
+    const range = max === undefined ? "" : ` and <= ${String(max)}`;
+    throw new HostInputError(field, `expected a finite number >= ${String(min)}${range}`);
   }
   return value;
 }
