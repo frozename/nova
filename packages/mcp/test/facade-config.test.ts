@@ -135,6 +135,8 @@ describe("facade/config interpolation", () => {
     process.env["NOVA_CFG_HOST"] = "host-a";
     process.env["NOVA_CFG_PORT"] = "8080";
     process.env["NOVA_CFG_TOKEN"] = "tok-x";
+    // Set so that a regex accepting a leading digit would have a value to substitute.
+    process.env["1NOVA_CFG_HOST"] = "digit-first";
     const path = writeCfg(
       "multi.yaml",
       `version: 1
