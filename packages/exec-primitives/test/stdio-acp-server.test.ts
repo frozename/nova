@@ -6,7 +6,8 @@ import { cleanupDir, hostEnv, makeTmpDir } from "./helpers.ts";
 /**
  * Pins the stderr tail and spawn-failure surfacing of startStdioAcpServer in
  * `src/stdio-acp-server.ts`: the rolling tail drops whole old chunks and trims
- * the oldest kept one to exactly `stderrTailBytes`, a zero budget keeps
+ * the oldest kept one from its front, so it always holds the newest
+ * `stderrTailBytes` bytes; a zero budget keeps
  * nothing while the host sink still sees every chunk, a throwing sink leaves
  * the tail intact, and a missing executable resolves the handle with a
  * `null` exit, the spawn error and one logger.error call. Children are plain
@@ -77,10 +78,10 @@ async function start(
 }
 
 describe("startStdioAcpServer stderr tail", () => {
-  test("drops whole old chunks and trims the oldest kept chunk to the budget", async () => {
+  test("drops whole old chunks and trims the front of the oldest kept chunk to the budget", async () => {
     const stderr = watchStderr();
     const handle = await start(
-      "printf AAAA >&2; read a; printf BBBBBBBBBB >&2; read b; printf CC >&2",
+      "printf AAAA >&2; read a; printf 0123456789 >&2; read b; printf CC >&2",
       { onStderrChunk: stderr.onStderrChunk },
     );
 
@@ -89,12 +90,12 @@ describe("startStdioAcpServer stderr tail", () => {
 
     handle.stdin.write("\n");
     await stderr.reach(14);
-    expect(handle.getStderrTail()).toBe("BBBBBBBB");
+    expect(handle.getStderrTail()).toBe("23456789");
 
     handle.stdin.write("\n");
     expect(await handle.exited).toBe(0);
-    expect(handle.getStderrTail()).toBe("BBBBBBCC");
-    expect(stderr.text()).toBe("AAAABBBBBBBBBBCC");
+    expect(handle.getStderrTail()).toBe("456789CC");
+    expect(stderr.text()).toBe("AAAA0123456789CC");
   });
 
   test("a zero budget keeps no tail while the host sink still sees every chunk", async () => {
