@@ -1,22 +1,33 @@
-import { STDIO_DEFAULT_MAX_BUFFER_SIZE } from "@modelcontextprotocol/sdk/shared/stdio.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import {
+  ReadBuffer,
+  STDIO_DEFAULT_MAX_BUFFER_SIZE,
+} from "@modelcontextprotocol/sdk/shared/stdio.js";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { bootDownstream, type Downstream } from "../src/facade/downstream.js";
+import {
+  bootDownstream,
+  bootDownstreamWithTransport,
+  type Downstream,
+} from "../src/facade/downstream.js";
 
 /**
  * Pins what nova-mcp writes to stderr when a stdio transport closes without
  * the facade asking. The SDK's stdio transports close themselves when the
  * peer sends more than their read-buffer limit without a newline; the facade
  * keeps that default and reports the close as one line that names the
- * downstream (or its own server transport) and the cause, never the request.
+ * downstream (or its own server transport) and the cause, never the request,
+ * as soon as the overflow is seen rather than when the transport has closed.
  * A downstream that exits on its own gets the same line without a cause,
  * even when the SDK reported an error quoting a line it sent before exiting;
  * a downstream the facade closes gets none. Downstreams are a fixture MCP server
- * run by the same Bun binary; the server-side case spawns bin/nova-mcp.ts with
- * a temp HOME and no facade config.
+ * run by the same Bun binary, or an in-memory pair standing in for a stdio
+ * transport whose close never comes; the server-side case spawns
+ * bin/nova-mcp.ts with a temp HOME and no facade config.
  */
 
 const FIXTURE = join(import.meta.dir, "fixtures", "stdio-close-server.ts");
@@ -61,6 +72,17 @@ function downstreamLines(lines: string[]): string[] {
   return lines.filter((line) => line.startsWith("nova-mcp: downstream "));
 }
 
+/** The error a stdio transport's read buffer throws when a chunk overflows it. */
+function readBufferOverflow(): Error {
+  const buffer = new ReadBuffer();
+  try {
+    buffer.append(Buffer.alloc(STDIO_DEFAULT_MAX_BUFFER_SIZE + 1));
+  } catch (error) {
+    if (error instanceof Error) return error;
+  }
+  throw new Error("ReadBuffer accepted a chunk over its maximum size");
+}
+
 describe("facade/downstream stdio close reporting", () => {
   test("a downstream that overflows the read buffer is reported by name and cause", async () => {
     const lines = captureStderr();
@@ -91,6 +113,33 @@ describe("facade/downstream stdio close reporting", () => {
     expect(downstreamLines(lines)).toEqual([
       `nova-mcp: downstream "quitter" closed; its tools fail until nova-mcp restarts\n`,
     ]);
+  });
+
+  test("an overflow is reported once, when it is seen, though the transport never closes", async () => {
+    const lines = captureStderr();
+    const server = new McpServer({ name: "never-closes", version: "0.0.0" });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    const downstream = await bootDownstreamWithTransport(
+      { name: "wrapped", transport: "stdio", command: "unused-in-test", args: [] },
+      clientSide,
+    );
+    cleanups.push(async () => {
+      await downstream.close();
+      await server.close();
+    });
+    const line = `nova-mcp: downstream "wrapped" closed (${OVERFLOW}); its tools fail until nova-mcp restarts\n`;
+
+    // What StdioClientTransport does with each chunk that overflows its read
+    // buffer: onerror at once, and onclose only when the child's stdio has
+    // closed, which a wrapper that does not exec its server may never do.
+    clientSide.onerror?.(readBufferOverflow());
+    expect(downstreamLines(lines)).toEqual([line]);
+    clientSide.onerror?.(readBufferOverflow());
+    expect(downstreamLines(lines)).toEqual([line]);
+
+    await clientSide.close();
+    expect(downstreamLines(lines)).toEqual([line]);
   });
 
   test.each(["unknown-id", "malformed"] as const)(
