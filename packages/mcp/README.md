@@ -83,6 +83,8 @@ All five are read-only operator views and every invocation appends an audit reco
 | **`nova.operator.plan`**     | Turns an NL `goal` (plus optional `context`) into a `PlanSchema`-validated tool-call plan, allowlist-filtered. The default executor is a stub; bind an LLM to get real plans (see below).                                                                                                 |
 | **`nova.models.list`**       | Fans out to `llamactl.catalog.list` + `sirius.models.list` + `embersynth.synthetic.list` in parallel, merges by the fixed priority `["llamactl", "sirius", "embersynth"]`, dedupes by id (recording `alsoAvailableIn`), and reports `partial` when a source is unreachable.               |
 
+A `tools/call` that omits `arguments` is validated as an empty object (SDK 1.32 and later). `nova.operator.plan` then fails validation on its missing `goal` without running the executor or writing an audit record; the other four native tools run with their defaults. A proxied call that omits `arguments` reaches its downstream with `arguments: {}`, so a downstream on an SDK before 1.32, which rejects a call without `arguments`, still validates it against its own input schema.
+
 ## Library API
 
 ```ts
