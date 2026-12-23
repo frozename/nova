@@ -154,6 +154,22 @@ describe("@novaproto/mcp facade", () => {
     expect(audits[0]!["tool"]).toBe("nova.ops.overview");
   });
 
+  test("nova.ops.overview runs with its defaults when the call omits arguments", async () => {
+    const client = await connected();
+    const result = await client.callTool({ name: "nova.ops.overview" });
+    expect((result as { isError?: boolean }).isError).not.toBe(true);
+    const parsed = JSON.parse(textOf(result)) as {
+      context: string | null;
+      agents: { name: string }[];
+    };
+    expect(parsed.context).toBe("default");
+    expect(parsed.agents.map((a) => a.name)).toEqual(["local"]);
+
+    const audits = auditLines();
+    expect(audits).toHaveLength(1);
+    expect(audits[0]!["tool"]).toBe("nova.ops.overview");
+  });
+
   test("nova.ops.overview surfaces empty sections when files are absent", async () => {
     rmSync(kubePath);
     rmSync(siriusPath);

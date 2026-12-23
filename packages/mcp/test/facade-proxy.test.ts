@@ -206,6 +206,34 @@ describe("facade/proxy mountProxyTools", () => {
     }
   });
 
+  // A downstream on an SDK before 1.32 rejects a tools/call that omits
+  // arguments, so the facade must forward an object even when its caller sent none.
+  test("a call that omits arguments reaches the downstream with an empty object", async () => {
+    const d1 = await makeDownstream("d1", [{ name: "llamactl.echo", response: "canned-response" }]);
+    const forwarded: unknown[] = [];
+    const originalCallTool = d1.client.callTool.bind(d1.client);
+    (d1.client as unknown as { callTool: unknown }).callTool = (
+      params: Parameters<typeof originalCallTool>[0],
+    ): ReturnType<typeof originalCallTool> => {
+      forwarded.push(params);
+      return originalCallTool(params);
+    };
+    const upstream = new McpServer({ name: "up", version: "0.0.0" });
+    await mountProxyTools(upstream, [d1]);
+
+    const { client, close } = await connectedUpstream(upstream);
+    try {
+      const res = await client.callTool({ name: "llamactl.echo" });
+      expect((res as { isError?: boolean }).isError).not.toBe(true);
+      expect(textOf(res)).toBe("canned-response");
+      expect(forwarded).toEqual([{ name: "llamactl.echo", arguments: {} }]);
+    } finally {
+      await close();
+      (d1.client as unknown as { callTool: unknown }).callTool = originalCallTool;
+      await d1.close();
+    }
+  });
+
   test("collision: second downstream is skipped with stderr warning", async () => {
     const d1 = await makeDownstream("d1", [{ name: "shared.tool", response: "from-d1" }]);
     const d2 = await makeDownstream("d2", [{ name: "shared.tool", response: "from-d2" }]);
