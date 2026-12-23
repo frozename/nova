@@ -217,31 +217,52 @@ The facade passes no redirect or buffer options to the SDK transports
 and the config has no key to relax them:
 
 - **HTTP redirects stay within the origin** (SDK 1.32 and later).
-  `StreamableHTTPClientTransport` follows a redirect only when it keeps
-  the request method (307 or 308 for the POSTs that carry messages)
-  and stays on the endpoint's origin, or moves from http to https on
-  the same host. Any other redirect is not followed: the request fails
-  with `Redirect to <url> not followed`, and the other origin receives
-  no request, so a `token` is never sent off the configured origin. A
+  `StreamableHTTPClientTransport` follows a redirect, at most five in
+  a row, only when it keeps the request method (307 or 308 for the
+  POSTs that carry messages) and its target has the endpoint's scheme,
+  host and port, or is the https form of an http endpoint on the same
+  host with both URLs on the default port (`http://host/mcp` to
+  `https://host/mcp` is followed; `http://host:8080/mcp` to
+  `https://host:8443/mcp` is not). A redirect that adds userinfo
+  (`user:password@`) is refused even within the origin. A redirect
+  that is not followed fails the request and its target receives no
+  request, so a `token` is never sent off the configured origin. The
+  error names the failed request and the target without userinfo,
+  query or fragment, for example
+  `Error POSTing to endpoint: Redirect to <url> not followed (redirectPolicy: 'same-origin')`;
+  a redirect from https to plain http says
+  `Redirect to plain http not followed; try <https url> instead`. A
   downstream that moved to another host, port or scheme needs its new
   `url` in the config; a failed boot shows as
-  `nova-mcp: downstream "<name>" failed to connect: …`.
+  `nova-mcp: downstream "<name>" failed to connect: Streamable HTTP error: Error POSTing to endpoint: Redirect to <url> not followed (redirectPolicy: 'same-origin')`.
   `createBearerAuth` passes the transport's `redirect` option through
-  unchanged; `packages/mcp/test/facade-http-redirect.test.ts` pins it.
+  unchanged; `packages/mcp/test/facade-http-redirect.test.ts` pins
+  that, the cross-origin, port-changing and userinfo refusals, and the
+  error text.
 - **Stdio messages are capped at 10 MiB** (SDK 1.30 and later).
   `StdioClientTransport` and `StdioServerTransport` read
   newline-delimited JSON-RPC and close the transport once more than
   10 MiB arrives without a newline. A stdio downstream that sends a
-  larger message is disconnected (its child is stopped): the pending
-  call fails with `Connection closed`, later calls to its tools fail
-  with `Not connected` until nova-mcp restarts, and stderr gets
-  `nova-mcp: downstream "<name>" closed (ReadBuffer exceeded maximum size of 10485760 bytes); its tools fail until nova-mcp restarts`.
-  A client request over the limit closes nova-mcp's own stdio server
-  transport, which then reads nothing more; stderr gets
+  larger message is disconnected: stderr at once gets
+  `nova-mcp: downstream "<name>" closed (ReadBuffer exceeded maximum size of 10485760 bytes); its tools fail until nova-mcp restarts`,
+  the SDK ends the child's stdin and stops the child if it does not
+  exit, the pending call fails with `Connection closed` once the
+  child's stdio has closed, and later calls to its tools fail with
+  `Not connected` until nova-mcp restarts. A downstream started
+  through a wrapper that does not `exec` its server can leave the
+  server running with stdout open after the wrapper is stopped: the
+  line still appears at once, but the pending call fails only when the
+  request times out. A client request over the limit closes
+  nova-mcp's own stdio server transport, which then reads nothing
+  more; stderr gets
   `nova-mcp: stdio server transport closed (ReadBuffer exceeded maximum size of 10485760 bytes); nova-mcp reads no further requests`
   and the client has to restart nova-mcp. The lines carry no request
-  or response content (`packages/mcp/src/facade/transport-close.ts`,
-  pinned by `packages/mcp/test/facade-stdio-close.test.ts`).
+  or response content: the overflow message, which names only the
+  byte limit, is the one transport error quoted as a cause
+  (`packages/mcp/src/facade/transport-close.ts`).
+  `packages/mcp/test/facade-stdio-close.test.ts` pins the lines, that
+  the overflow is reported once and before the transport has closed,
+  and that errors quoting a downstream's line stay off stderr.
 
 ### Native tools
 
@@ -290,9 +311,9 @@ surface the error; the operator restarts the facade to pick up new
 tools. A downstream whose transport closes without the facade asking
 writes one stderr line naming it
 (`nova-mcp: downstream "<name>" closed; its tools fail until nova-mcp restarts`,
-with the cause in parentheses for a read-buffer overflow); closing it
-at shutdown writes none. Reconnect / live-refresh is a future slice,
-not a bug.
+with the cause in parentheses for a read-buffer overflow, written as
+soon as the overflow is seen); closing it at shutdown writes none.
+Reconnect / live-refresh is a future slice, not a bug.
 
 ### Sibling MCP fleet
 
