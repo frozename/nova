@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { ZodError } from "zod";
 
-import { loadConfig } from "../src/facade/config.js";
+import { defaultNovaMcpConfigPath, loadConfig } from "../src/facade/config.js";
 
 /**
  * Covers the facade YAML loader at `src/facade/config.ts`.
@@ -13,6 +14,11 @@ import { loadConfig } from "../src/facade/config.js";
  *    literal (as a visible breadcrumb, not a silent empty string)
  *  - missing file returns null
  *  - malformed YAML throws
+ *  - every `${VAR}` in a string, array item or map value is replaced,
+ *    names that are not identifiers and bare `$VAR` stay literal, and
+ *    interpolation runs before validation
+ *  - `NOVA_MCP_CONFIG` (trimmed) picks the default path, blank falls
+ *    back to ~/.llamactl/nova-mcp.yaml
  */
 
 let workDir = "";
@@ -119,5 +125,82 @@ downstreams:
   test("malformed YAML throws", () => {
     const path = writeCfg("bad.yaml", ": : : not valid yaml [\n");
     expect(() => loadConfig({ path })).toThrow();
+  });
+});
+
+describe("facade/config interpolation", () => {
+  test("replaces each placeholder in strings, array items and map values; others stay literal", () => {
+    process.env["NOVA_CFG_NAME"] = "named";
+    process.env["NOVA_CFG_BIN"] = "/opt/nova/bin";
+    process.env["NOVA_CFG_HOST"] = "host-a";
+    process.env["NOVA_CFG_PORT"] = "8080";
+    process.env["NOVA_CFG_TOKEN"] = "tok-x";
+    const path = writeCfg(
+      "multi.yaml",
+      `version: 1
+downstreams:
+  - name: \${NOVA_CFG_NAME}
+    transport: stdio
+    command: \${NOVA_CFG_BIN}/serve
+    args: ["--host", "\${NOVA_CFG_HOST}:\${NOVA_CFG_PORT}", "$NOVA_CFG_HOST", "\${1NOVA_CFG_HOST}"]
+    env:
+      TOKEN: \${NOVA_CFG_TOKEN}
+`,
+    );
+    const cfg = loadConfig({ path });
+    expect(cfg).toEqual({
+      version: 1,
+      downstreams: [
+        {
+          name: "named",
+          transport: "stdio",
+          command: "/opt/nova/bin/serve",
+          args: ["--host", "host-a:8080", "$NOVA_CFG_HOST", "${1NOVA_CFG_HOST}"],
+          env: { TOKEN: "tok-x" },
+        },
+      ],
+    });
+  });
+
+  test("runs before validation: a resolved url loads, an unresolved one is refused", () => {
+    const path = writeCfg(
+      "url.yaml",
+      `version: 1
+downstreams:
+  - name: remote
+    transport: http
+    url: \${NOVA_CFG_URL}
+`,
+    );
+    delete process.env["NOVA_CFG_URL"];
+    expect(() => loadConfig({ path })).toThrow(ZodError);
+
+    process.env["NOVA_CFG_URL"] = "http://localhost:4401/mcp";
+    const cfg = loadConfig({ path });
+    const http = cfg!.downstreams[0]!;
+    expect(http.transport).toBe("http");
+    if (http.transport === "http") {
+      expect(http.url).toBe("http://localhost:4401/mcp");
+    }
+  });
+});
+
+describe("facade/config defaultNovaMcpConfigPath", () => {
+  const homeDefault = join(homedir(), ".llamactl", "nova-mcp.yaml");
+
+  test("NOVA_MCP_CONFIG wins and is trimmed", () => {
+    expect(defaultNovaMcpConfigPath({ NOVA_MCP_CONFIG: "  /explicit/nova-mcp.yaml  " })).toBe(
+      "/explicit/nova-mcp.yaml",
+    );
+  });
+
+  test("a blank or missing NOVA_MCP_CONFIG falls back to ~/.llamactl/nova-mcp.yaml", () => {
+    expect(defaultNovaMcpConfigPath({ NOVA_MCP_CONFIG: "   " })).toBe(homeDefault);
+    expect(defaultNovaMcpConfigPath({})).toBe(homeDefault);
+  });
+
+  test("loadConfig without a path reads the file NOVA_MCP_CONFIG names", () => {
+    process.env["NOVA_MCP_CONFIG"] = writeCfg("from-env.yaml", "version: 1\ndownstreams: []\n");
+    expect(loadConfig()).toEqual({ version: 1, downstreams: [] });
   });
 });
