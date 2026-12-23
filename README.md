@@ -134,7 +134,7 @@ Drop into any MCP server — your own, or `@novaproto/mcp` — without pulling f
 
 ## `@novaproto/mcp` — unified operator MCP facade
 
-Optional but useful: a stdio MCP server that rolls up the YAMLs a multi-provider AI deployment typically writes, proxies sibling MCP servers 1:1, and surfaces everything through a single endpoint. Depends on `@modelcontextprotocol/sdk` (1.29.0), `@novaproto/contracts`, `@novaproto/mcp-shared`, `yaml`, and `zod`.
+Optional but useful: a stdio MCP server that rolls up the YAMLs a multi-provider AI deployment typically writes, proxies sibling MCP servers 1:1, and surfaces everything through a single endpoint. Depends on `@modelcontextprotocol/sdk` (1.32.3), `@novaproto/contracts`, `@novaproto/mcp-shared`, `yaml`, and `zod`.
 
 ### Native tools
 
