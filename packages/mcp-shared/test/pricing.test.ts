@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -102,6 +102,60 @@ models:
     // readdir is sorted alphabetically, so b-openai.yaml loads last
     // and overwrites the a-openai entry.
     expect(catalog.get("openai")!.models["x"]!.prompt_per_1k_tokens_usd).toBe(9);
+  });
+});
+
+describe("loadPricing malformed-file reporting", () => {
+  test("a schema failure lists each issue as a dotted path and message, joined by '; '", () => {
+    writeFile(
+      "openai.yaml",
+      "provider: openai\nmodels:\n  gpt-4o:\n    prompt_per_1k_tokens_usd: -1\n",
+    );
+    const { catalog, filesLoaded, malformedFiles } = loadPricing({ dir });
+    expect(catalog.size).toBe(0);
+    expect(filesLoaded).toEqual([]);
+    expect(malformedFiles).toHaveLength(1);
+    expect(malformedFiles[0]!.path).toBe(join(dir, "openai.yaml"));
+    const issues = malformedFiles[0]!.message.split("; ");
+    expect(issues.map((issue) => issue.slice(0, issue.indexOf(": ")))).toEqual([
+      "models.gpt-4o.prompt_per_1k_tokens_usd",
+      "models.gpt-4o.completion_per_1k_tokens_usd",
+    ]);
+    for (const issue of issues) {
+      expect(issue.slice(issue.indexOf(": ") + 2).length).toBeGreaterThan(0);
+    }
+  });
+
+  test("a YAML syntax error is reported with a 'YAML parse: ' prefix", () => {
+    writeFile("broken.yaml", "provider: [\n  not: yaml\n");
+    const { malformedFiles } = loadPricing({ dir });
+    expect(malformedFiles).toHaveLength(1);
+    expect(malformedFiles[0]!.path).toBe(join(dir, "broken.yaml"));
+    expect(malformedFiles[0]!.message).toStartWith("YAML parse: ");
+  });
+
+  test("an entry that cannot be read is reported and the scan continues", () => {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- creates a directory inside the test's own mkdtempSync temp dir.
+    mkdirSync(join(dir, "a-directory.yaml"));
+    writeFile("openai.yaml", "provider: openai\nmodels: {}\n");
+    const { catalog, filesLoaded, malformedFiles } = loadPricing({ dir });
+    expect([...catalog.keys()]).toEqual(["openai"]);
+    expect(filesLoaded).toEqual([join(dir, "openai.yaml")]);
+    expect(malformedFiles).toHaveLength(1);
+    expect(malformedFiles[0]!.path).toBe(join(dir, "a-directory.yaml"));
+    expect(malformedFiles[0]!.message).toContain("EISDIR");
+    expect(malformedFiles[0]!.message).not.toStartWith("YAML parse: ");
+  });
+
+  test("filesLoaded and malformedFiles hold full paths in file-name order", () => {
+    writeFile("c.yaml", "provider: c\nmodels: {}\n");
+    writeFile("a.yml", "provider: a\nmodels: {}\n");
+    writeFile("d.yaml", "provider: [\n");
+    writeFile("b.yaml", "models: {}\n");
+    writeFile("e.json", "{}");
+    const { filesLoaded, malformedFiles } = loadPricing({ dir });
+    expect(filesLoaded).toEqual([join(dir, "a.yml"), join(dir, "c.yaml")]);
+    expect(malformedFiles.map((m) => m.path)).toEqual([join(dir, "b.yaml"), join(dir, "d.yaml")]);
   });
 });
 
