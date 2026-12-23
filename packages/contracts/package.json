@@ -1,6 +1,6 @@
 {
   "name": "@novaproto/contracts",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Canonical AI-provider contracts (chat, embeddings, models, health) shared by llamactl, sirius-gateway, and embersynth.",
   "license": "MIT",
   "type": "module",

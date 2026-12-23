@@ -25,7 +25,7 @@ npm install @novaproto/mcp
 # or: bun add @novaproto/mcp
 ```
 
-The `package.json` range is `"@novaproto/mcp": "^0.1.0"`. Live and installable now, scope `@novaproto`, license MIT.
+The `package.json` range is `"@novaproto/mcp": "^0.2.1"`. Live and installable now, scope `@novaproto`, license MIT.
 
 ## CLI: the `nova-mcp` binary
 
