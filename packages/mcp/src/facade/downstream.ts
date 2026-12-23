@@ -7,6 +7,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { DownstreamSpec, NovaMcpConfigV1 } from "./config.js";
 
 import { createBearerAuth } from "./auth.js";
+import { reportTransportClose } from "./transport-close.js";
 
 /**
  * Downstream MCP client lifecycle for the `@novaproto/mcp` facade.
@@ -19,7 +20,10 @@ import { createBearerAuth } from "./auth.js";
  * is logged to stderr (with the downstream name + error message) and
  * the result is omitted from the returned list. The facade still
  * boots with the survivors, preserving the "one bad downstream
- * shouldn't take the whole facade down" invariant.
+ * shouldn't take the whole facade down" invariant. A connected
+ * downstream whose transport later closes without the facade asking
+ * (the child exits, or a stdio read-buffer overflow) writes one stderr
+ * line naming it; there is no reconnect.
  *
  * `bootDownstreamWithTransport` is a test seam: tests pass a
  * pre-built `Transport` (typically `InMemoryTransport`) to avoid
@@ -43,10 +47,21 @@ export async function bootDownstreamWithTransport(
 ): Promise<Downstream> {
   const client = new Client({ name: FACADE_CLIENT_NAME, version: FACADE_CLIENT_VERSION });
   await client.connect(transport);
+  // Hooked only once connected: a failed connect is already reported by bootAll.
+  let closedByFacade = false;
+  reportTransportClose(
+    client,
+    `downstream "${spec.name}"`,
+    "its tools fail until nova-mcp restarts",
+    () => closedByFacade,
+  );
   return {
     name: spec.name,
     client,
-    close: () => client.close(),
+    close: async (): Promise<void> => {
+      closedByFacade = true;
+      await client.close();
+    },
   };
 }
 
