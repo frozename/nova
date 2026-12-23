@@ -245,19 +245,25 @@ function isRetryableUpstreamCode(code: string): boolean {
   );
 }
 
+interface WireErrorObject {
+  message?: unknown;
+  type?: unknown;
+  code?: unknown;
+}
+
 /**
  * Whether a wire `error` member actually describes an upstream
  * error: a non-empty string, or a non-array object carrying at
  * least one of `message`, `type`, or `code`. Falsy and empty
  * placeholders (`false`, `""`, `0`, `[]`, `{}`) are ignored — some
- * upstreams emit them on healthy frames.
+ * upstreams emit them on healthy frames — and so is any other value.
  */
-function isWireError(err: unknown): boolean {
+function isWireError(err: unknown): err is string | WireErrorObject {
   if (typeof err === "string") return err.length > 0;
   if (typeof err !== "object" || err === null || Array.isArray(err)) {
     return false;
   }
-  const e = err as { message?: unknown; type?: unknown; code?: unknown };
+  const e = err as WireErrorObject;
   return e.message !== undefined || e.type !== undefined || e.code !== undefined;
 }
 
@@ -278,7 +284,7 @@ function formatWireErrorCode(code: unknown): string | undefined {
  * unified error-event shape. OpenAI-style upstreams deliver errors
  * either as an object ({message, type, code}) or a bare string.
  */
-function wireErrorToEvent(err: unknown): {
+function wireErrorToEvent(err: string | WireErrorObject): {
   message: string;
   code?: string;
   retryable: boolean;
@@ -287,12 +293,9 @@ function wireErrorToEvent(err: unknown): {
   let rawCode: unknown;
   if (typeof err === "string") {
     message = err;
-  } else if (err !== null && typeof err === "object") {
-    const e = err as { message?: unknown; code?: unknown; type?: unknown };
-    message = typeof e.message === "string" ? e.message : JSON.stringify(err);
-    rawCode = e.code ?? e.type;
   } else {
-    message = String(err);
+    message = typeof err.message === "string" ? err.message : JSON.stringify(err);
+    rawCode = err.code ?? err.type;
   }
   const code = formatWireErrorCode(rawCode);
   return {
