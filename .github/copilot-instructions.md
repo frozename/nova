@@ -24,7 +24,7 @@ Consumers (llamactl, sirius-gateway, embersynth) pull Nova via
 ## Stack
 
 - Bun 1.3+, TypeScript 5.9+, Zod 4.3+.
-- `@modelcontextprotocol/sdk` 1.29.
+- `@modelcontextprotocol/sdk` 1.32.
 - No frameworks (no Nest, no Express, no tRPC in Nova).
 
 ## Hard rules
