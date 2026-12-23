@@ -166,6 +166,23 @@ describe("openai-compat REST — createEmbeddings", () => {
     expect(spies.calls).toEqual([]);
   });
 
+  test("keeps only the first 500 characters of the upstream body", async () => {
+    const head = "a".repeat(500);
+    const upstream = fakeUpstream(() => new Response(`${head}TAIL`, { status: 502 }));
+    const err = await rejectionOf(
+      provider(upstream.fetch).createEmbeddings?.({ model: "e", input: "abc" }),
+    );
+    expect(err.message).toBe(`fixture 502: ${head}`);
+  });
+
+  test("an unreadable error body leaves the detail empty instead of masking the status", async () => {
+    const upstream = fakeUpstream(() => unreadableBody(503));
+    const err = await rejectionOf(
+      provider(upstream.fetch).createEmbeddings?.({ model: "e", input: "abc" }),
+    );
+    expect(err.message).toBe("fixture 503: ");
+  });
+
   test("posts to /embeddings with providerOptions spread and no stream flag added", async () => {
     const upstream = fakeUpstream(() =>
       Response.json({
@@ -204,6 +221,19 @@ describe("openai-compat REST — listModels", () => {
     expect(upstream.seen.map((s) => [s.url, s.method])).toEqual([
       ["http://fixture.invalid/v1/models", "GET"],
     ]);
+  });
+
+  test("keeps only the first 500 characters of the upstream body", async () => {
+    const head = "a".repeat(500);
+    const upstream = fakeUpstream(() => new Response(`${head}TAIL`, { status: 502 }));
+    const err = await rejectionOf(provider(upstream.fetch).listModels?.());
+    expect(err.message).toBe(`fixture /models 502: ${head}`);
+  });
+
+  test("an unreadable error body leaves the detail empty instead of masking the status", async () => {
+    const upstream = fakeUpstream(() => unreadableBody(503));
+    const err = await rejectionOf(provider(upstream.fetch).listModels?.());
+    expect(err.message).toBe("fixture /models 503: ");
   });
 
   test("fills a missing id, created and owned_by, stringifies a numeric id, and tags every model chat", async () => {
