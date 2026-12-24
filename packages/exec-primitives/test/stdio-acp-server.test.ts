@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import * as lib from "../src/index.ts";
-import { cleanupDir, hostEnv, makeTmpDir } from "./helpers.ts";
+import { catchRejection, cleanupDir, hostEnv, makeTmpDir } from "./helpers.ts";
 
 /**
  * Pins the stderr tail and spawn-failure surfacing of startStdioAcpServer in
@@ -13,7 +13,8 @@ import { cleanupDir, hostEnv, makeTmpDir } from "./helpers.ts";
  * `null` exit, the spawn error and one logger.error call. Children are plain
  * `sh` scripts; the multi-chunk one writes its next chunk only after the test
  * writes a line to its stdin, so chunk order is driven by the test, never by
- * a sleep.
+ * a sleep. An already-aborted signal spawns nothing, so the start rejects for
+ * the missing child stdio.
  */
 
 let dir = "";
@@ -157,5 +158,36 @@ describe("startStdioAcpServer spawn failure", () => {
         fields: { command, message: spawnError?.message },
       },
     ]);
+  });
+});
+
+describe("startStdioAcpServer with an already-aborted signal", () => {
+  test("rejects because no child stdio exists, and logs nothing", async () => {
+    const ac = new AbortController();
+    ac.abort();
+    const logged: string[] = [];
+    const err = await catchRejection(
+      lib.startStdioAcpServer({
+        command: "sh",
+        args: ["-c", "exit 0"],
+        cwd: dir,
+        env: hostEnv(dir),
+        signal: ac.signal,
+        cancelGraceMs: 200,
+        stderrTailBytes: 64,
+        logger: {
+          warn: (message) => {
+            logged.push(message);
+          },
+          error: (message) => {
+            logged.push(message);
+          },
+        },
+      }),
+    );
+
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe("stdio-acp-server: child stdio not piped");
+    expect(logged).toEqual([]);
   });
 });
