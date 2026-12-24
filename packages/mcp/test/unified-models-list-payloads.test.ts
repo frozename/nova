@@ -323,13 +323,13 @@ describe("nova.models.list — merge order and downstream selection", () => {
     ]);
   });
 
-  test("a downstream with any other name is never called and never reported", async () => {
+  test("a downstream with any other name contributes nothing to the list", async () => {
     const body = await listWith(
       {
-        penumbra: jsonResult([{ rel: "should-not-appear" }]),
+        "unknown-downstream": jsonResult([{ rel: "should-not-appear" }]),
         llamactl: jsonResult([{ rel: "listed.gguf" }]),
       },
-      { penumbra: "llamactl.catalog.list" },
+      { "unknown-downstream": "llamactl.catalog.list" },
     );
     expect(body).toEqual({
       models: [{ id: "listed.gguf", provenance: "llamactl", details: { rel: "listed.gguf" } }],
