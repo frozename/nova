@@ -65,6 +65,10 @@ async function listWith(
     const toolName = toolNames[name] ?? TOOL_OF[name as Source];
     downstreams.push(await rawDownstream(name, toolName, result));
   }
+  return await listWithDownstreams(downstreams);
+}
+
+async function listWithDownstreams(downstreams: Downstream[]): Promise<ListBody> {
   const upstream = new McpServer({ name: "up", version: "0.0.0" });
   registerUnifiedTools(upstream, downstreams);
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -104,6 +108,35 @@ describe("nova.models.list — result shapes that fail a source", () => {
         ],
       },
     });
+    expect(body).toEqual({
+      models: [],
+      partial: {
+        failed: ["llamactl"],
+        errors: { llamactl: "could not parse downstream response" },
+      },
+    });
+  });
+
+  test("a non-text first block fails the source even when it carries a JSON string `text`", async () => {
+    // The SDK client strips `text` from non-text blocks, so this result is
+    // handed over by a stub client that returns it verbatim. Only the
+    // block-type check, not the string check, can reject it.
+    const raw = {
+      content: [
+        {
+          type: "image",
+          data: "AAAA",
+          mimeType: "image/png",
+          text: JSON.stringify([{ rel: "never/parsed.gguf" }]),
+        },
+      ],
+    };
+    const stub: Downstream = {
+      name: "llamactl",
+      client: { callTool: async () => raw } as unknown as Client,
+      close: async () => {},
+    };
+    const body = await listWithDownstreams([stub]);
     expect(body).toEqual({
       models: [],
       partial: {
