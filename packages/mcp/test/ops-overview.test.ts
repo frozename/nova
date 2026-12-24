@@ -235,7 +235,7 @@ describe("nova.ops.overview — sirius and embersynth defaults", () => {
 });
 
 describe("nova.ops.overview — files and paths", () => {
-  test("malformed YAML reads as empty sections while its path is still reported", async () => {
+  test("malformed YAML yields the same empty sections as a missing file while its path is still reported", async () => {
     const kube = join(runtimeDir, "config");
     const sirius = join(runtimeDir, "sirius-providers.yaml");
     const emb = join(runtimeDir, "embersynth.yaml");
