@@ -133,8 +133,8 @@ describe("nova.models.list — result shapes that fail a source", () => {
     };
     const stub: Downstream = {
       name: "llamactl",
-      client: { callTool: async () => raw } as unknown as Client,
-      close: async () => {},
+      client: { callTool: () => Promise.resolve(raw) } as unknown as Client,
+      close: () => Promise.resolve(),
     };
     const body = await listWithDownstreams([stub]);
     expect(body).toEqual({
